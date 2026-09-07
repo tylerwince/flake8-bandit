@@ -2,55 +2,162 @@ name: CI
 
 on:
   push:
-
+    branches:
+      - main
   pull_request:
-    branches: [main]
+  workflow_call:
+    outputs:
+      artifact-id:
+        description: Distribution artifact verified by this workflow
+        value: ${{ jobs.package.outputs.artifact-id }}
 
-  pull_request_target:
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - ready_for_review
+permissions:
+  contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
-
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
     strategy:
-      max-parallel: 8
       fail-fast: false
       matrix:
-        python-version: # Only supported versions of CPython are tested.
-          - "3.7"
-          - "3.8"
-          - "3.9"
+        python-version:
           - "3.10"
-          - "3.11.0-rc.1" # Our one exception to the rule
+          - "3.11"
+          - "3.12"
+          - "3.13"
+          - "3.14"
 
     steps:
-    - name: Checkout Code
-      if: ${{ github.event_name != 'pull_request_target' }}
-      uses: actions/checkout@v3
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-    - name: Checkout PR
-      if: ${{ github.event_name == 'pull_request_target' }}
-      uses: actions/checkout@v3
-      with:
-        ref: ${{ github.event.pull_request.head.sha }}
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
 
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
-      with:
-        python-version: ${{ matrix.python-version }}
+      - name: Install package and test dependencies
+        run: python -m pip install --upgrade --editable ".[test]"
 
-    - name: Install Dependencies
-      run: pip install -e .
+      - name: Check installed dependencies
+        run: python -m pip check
 
-    - name: Run Tests
-      run: |
-        ERROR_COUNT="$(flake8 --select=S tests | wc -l)"
-        if [ "$ERROR_COUNT" != "495" ]; then
-          echo "Unexpected error count: ${ERROR_COUNT}"
-          exit 1
-        fi
+      - name: Run unit and integration tests
+        run: python -m pytest
+
+  minimum-dependencies:
+    name: Minimum dependencies
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: Install minimum supported dependencies
+        run: |
+          python -m pip install "bandit[toml]==1.7.9" "flake8==5.0.0" "pytest>=8"
+          python -m pip install --no-deps --editable .
+
+      - name: Check installed dependencies
+        run: python -m pip check
+
+      - name: Run unit and integration tests
+        run: python -m pytest
+
+  package:
+    name: Build package
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install packaging tools
+        run: python -m pip install build twine
+
+      - name: Build distributions
+        run: python -m build
+
+      - name: Validate distributions
+        run: python -m twine check dist/*
+
+      - name: Check distribution versions and release tag
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python scripts/check_release.py dist --tag "$RELEASE_TAG"
+
+      - name: Save distributions for installation tests and release
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-package-${{ github.sha }}-${{ github.run_attempt }}
+          path: dist/*
+          if-no-files-found: error
+
+  smoke-install:
+    name: Install ${{ matrix.distribution }} on Python ${{ matrix.python-version }}
+    needs: package
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.14"]
+        distribution: [wheel, sdist]
+
+    steps:
+      - name: Check out smoke-test script
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Download the distributions built in this run
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          path: dist
+          digest-mismatch: error
+
+      - name: Install and smoke-test without test dependencies
+        env:
+          DISTRIBUTION: ${{ matrix.distribution }}
+        run: |
+          smoke_root="$(mktemp -d "$RUNNER_TEMP/flake8-bandit-smoke.XXXXXX")"
+          python -m venv "$smoke_root/venv"
+          smoke_python="$smoke_root/venv/bin/python"
+          if [ "$DISTRIBUTION" = wheel ]; then
+            distributions=("$GITHUB_WORKSPACE"/dist/*.whl)
+          else
+            distributions=("$GITHUB_WORKSPACE"/dist/*.tar.gz)
+          fi
+          test "${#distributions[@]}" -eq 1
+          "$smoke_python" -m pip install --no-cache-dir "${distributions[0]}"
+          "$smoke_python" -m pip check
+          cd "$smoke_root"
+          "$smoke_python" "$GITHUB_WORKSPACE/scripts/smoke_install.py"

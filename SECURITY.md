@@ -1,19 +1,14 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-The following versions are officially supported and will receive all
-necessary security updates.
+Security fixes are provided for the latest release published on PyPI. Earlier
+releases are not supported.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 2.1.x   | :white_check_mark: |
-| 2.0.x   | :x:                |
-| 1.0.x   | :white_check_mark: |
-| < 0.3.x | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Please report vulnerabilities privately through the repository's
+[GitHub Security Advisories](https://github.com/tylerwince/flake8-bandit/security/advisories/new).
+If that is not possible, contact Tyler at tyler@wince.dev.
 
-Please get in contact with Tyler directly via tyler@wince.dev or 
-submit any known vulnerabilities via the `Security` tab at the
-top of this repo.
+Please do not open a public issue for an undisclosed vulnerability.

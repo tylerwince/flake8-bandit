@@ -1,1 +1,4 @@
-include README.md LICENSE
+include CHANGELOG.md
+include docs/RELEASING.md
+include scripts/check_release.py
+include scripts/smoke_install.py

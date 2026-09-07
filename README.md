@@ -1,24 +1,87 @@
 # flake8-bandit
-[![Build Status](https://travis-ci.org/tylerwince/flake8-bandit.svg?branch=master)](https://travis-ci.org/tylerwince/flake8-bandit)
 
-Automated security testing built right into your workflow!
+[![CI](https://github.com/tylerwince/flake8-bandit/actions/workflows/ci.yaml/badge.svg)](https://github.com/tylerwince/flake8-bandit/actions/workflows/ci.yaml)
+[![PyPI](https://img.shields.io/pypi/v/flake8-bandit.svg)](https://pypi.org/project/flake8-bandit/)
+[![Python](https://img.shields.io/pypi/pyversions/flake8-bandit.svg)](https://pypi.org/project/flake8-bandit/)
 
-You already use flake8 to lint all your code for errors, ensure docstrings are formatted correctly, sort your imports correctly, and much more... so why not ensure you are writing secure code while you're at it? If you already have flake8 installed all it takes is `pip install flake8-bandit`.
+Run [Bandit](https://github.com/PyCQA/bandit) security checks as part of
+[Flake8](https://flake8.pycqa.org/).
+
+## Installation
+
+```console
+python -m pip install flake8-bandit
+```
+
+flake8-bandit supports Python 3.10 through 3.14. After installation, Flake8
+automatically discovers the plugin:
+
+```console
+flake8 .
+```
+
+Bandit's `B` rule prefix is reported as `S` to avoid a collision with
+flake8-bugbear. For example, Bandit rule `B101` is reported as `S101`.
 
 ## Configuration
 
-To include or exclude tests, use the standard `.bandit` configuration file. An example valid `.bandit` config file:
+flake8-bandit reads Bandit's standard `.bandit` file in the current working
+directory. The
+`tests`, `skips`, `targets`, and `exclude` options are supported:
 
-```text
+```ini
 [bandit]
-exclude = /frontend,/scripts,/tests,/venv
-tests: B101
+exclude = tests, scripts
+tests = B101,B102
+skips = B601
 ```
 
-In this case, we've specified to ignore a number of paths, and to only test for B101.
+Both Bandit `B` codes and flake8-bandit `S` codes are accepted in `tests` and
+`skips`.
 
-**Note:**  flake8-bugbear uses bandit default prefix 'B' so this plugin replaces the 'B' with an 'S' for Security. For more information, see https://github.com/PyCQA/flake8-bugbear/issues/37
+Paths are relative to the directory containing `.bandit`. Use `targets = .`
+to include the whole project; directory paths and glob patterns are supported.
 
-## How's it work?
+Bandit also supports YAML and `pyproject.toml` configuration. Point to either
+format from `.bandit` with `configfile`:
 
-We use the [bandit](https://github.com/PyCQA/bandit) package from [PyCQA](https://meta.pycqa.org/#) for all the security testing.
+```ini
+[bandit]
+configfile = pyproject.toml
+```
+
+```toml
+[tool.bandit]
+exclude_dirs = ["tests"]
+skips = ["B101"]
+```
+
+Flake8 itself does not natively load configuration from `pyproject.toml`; keep
+Flake8 options in `.flake8`, `setup.cfg`, or `tox.ini`.
+
+## Suppressions
+
+Normal Flake8 `# noqa` suppressions continue to work. Bandit-style `# nosec`
+comments are also supported, including selective suppressions:
+
+```python
+assert condition  # nosec
+assert condition  # nosec B101
+assert condition  # nosec S101
+```
+
+This lets the same source-level suppression work with both Bandit and
+flake8-bandit.
+
+## Development
+
+Install the test dependencies and run the contract suite:
+
+```console
+python -m pip install --editable ".[test]"
+python -m pytest
+```
+
+See the [5.0 migration notes and changelog](CHANGELOG.md) when upgrading from
+4.x, and the [release checklist](docs/RELEASING.md) for building, validating,
+and publishing a release.

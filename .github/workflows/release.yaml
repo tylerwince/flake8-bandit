@@ -3,29 +3,38 @@ name: Release
 on:
   push:
     tags:
-      - 'v*' # Only run against release tags
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pypi-release
+  cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: ubuntu-22.04
+  verify:
+    name: Verify tagged commit
+    uses: ./.github/workflows/ci.yaml
+
+  publish:
+    name: Publish to PyPI
+    needs: verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/flake8-bandit
+    permissions:
+      id-token: write
 
     steps:
-    - name: Checkout Code
-      uses: actions/checkout@v3
+      - name: Download the verified distributions
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact-id }}
+          path: dist
+          digest-mismatch: error
 
-    - name: Set up Python
-      uses: actions/setup-python@v3
-      with:
-        python-version: "3.10"
-
-    - name: Install pypa/build
-      run: pip install build
-
-    - name: Build a binary wheel and a source tarball
-      run: python -m build --sdist --wheel --outdir dist/ .
-
-    - name: Publish Package on PyPI
-      uses: pypa/gh-action-pypi-publish@release/v1
-      with:
-        password: ${{ secrets.PYPI_API_TOKEN }}
-        skip_existing: true
+      - name: Publish distributions
+        uses: pypa/gh-action-pypi-publish@release/v1
